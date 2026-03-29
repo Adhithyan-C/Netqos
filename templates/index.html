@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NetQoS - AI Traffic Controller</title>
+<meta name="description" content="AI-driven network Quality of Service dashboard with real-time traffic classification and bandwidth management">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+:root{
+  --bg:#010b1a;--panel:rgba(5,18,50,0.75);--border:rgba(0,212,255,0.15);
+  --cyan:#00d4ff;--green:#00ff88;--purple:#b44fff;--orange:#ff8c00;
+  --red:#ff3355;--yellow:#ffe600;--dim:#38556a;--text:#c8e6ff;
+  --font-head:'Orbitron',sans-serif;--font-mono:'Share Tech Mono',monospace;
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+html{min-width:960px;background:var(--bg);color:var(--text);font-family:var(--font-mono);font-size:13px;}
+body{min-height:100vh;background:radial-gradient(ellipse at 20% 50%,rgba(90,0,180,0.12) 0%,transparent 60%),radial-gradient(ellipse at 80% 30%,rgba(0,100,255,0.10) 0%,transparent 60%),var(--bg);}
+body::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:9999;background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,0.06) 2px,rgba(0,0,0,0.06) 4px);}
+::-webkit-scrollbar{width:4px;height:4px;}
+::-webkit-scrollbar-thumb{background:var(--cyan);border-radius:2px;}
+::-webkit-scrollbar-track{background:rgba(0,0,0,0.3);}
+.panel{background:var(--panel);border:1px solid var(--border);border-radius:8px;backdrop-filter:blur(14px);padding:12px;}
+label,.lbl{font-family:var(--font-head);font-size:10px;letter-spacing:2px;text-transform:uppercase;color:var(--dim);}
+
+/* HEADER */
+#header{position:sticky;top:0;z-index:100;display:flex;align-items:center;justify-content:space-between;padding:8px 18px;background:rgba(1,11,26,0.92);border-bottom:1px solid var(--border);backdrop-filter:blur(12px);}
+#header .logo{font-family:var(--font-head);font-size:22px;font-weight:900;color:#fff;}
+#header .logo span{color:var(--green);}
+#header .sub{font-size:9px;letter-spacing:3px;color:var(--dim);margin-left:10px;text-transform:uppercase;}
+#header .right{display:flex;align-items:center;gap:16px;font-size:11px;}
+.status-dot{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:5px;}
+.status-dot.green{background:var(--green);box-shadow:0 0 6px var(--green);animation:pulse 1.5s infinite;}
+.status-dot.red{background:var(--red);box-shadow:0 0 6px var(--red);}
+.status-dot.orange{background:var(--orange);box-shadow:0 0 6px var(--orange);}
+@keyframes pulse{0%,100%{opacity:1;}50%{opacity:0.4;}}
+#api-badge{font-family:var(--font-head);font-size:9px;padding:2px 7px;border-radius:3px;letter-spacing:1px;font-weight:700;}
+#api-badge.ok{background:var(--green);color:#000;}
+#api-badge.local{background:var(--orange);color:#000;}
+.sdn{color:var(--cyan);font-size:10px;letter-spacing:2px;}
+
+/* MODE BAR */
+#modebar{display:flex;align-items:center;gap:10px;padding:8px 18px;border-bottom:1px solid var(--border);background:rgba(1,11,26,0.7);}
+#modebar .lbl{margin-right:4px;}
+.mode-btn{font-family:var(--font-head);font-size:10px;letter-spacing:1px;padding:5px 14px;border:1px solid var(--cyan);background:transparent;color:var(--cyan);cursor:pointer;border-radius:4px;transition:all .15s;}
+.mode-btn:hover{background:rgba(0,212,255,0.12);}
+.mode-btn.active{background:var(--cyan);color:#000;font-weight:700;}
+.bw-wrap{margin-left:auto;display:flex;align-items:center;gap:8px;}
+#bwSlider{-webkit-appearance:none;width:160px;height:4px;border-radius:2px;background:linear-gradient(90deg,var(--cyan) 0%,var(--cyan) var(--fill,50%),#1a2a40 var(--fill,50%));outline:none;}
+#bwSlider::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:var(--cyan);cursor:pointer;box-shadow:0 0 6px var(--cyan);}
+#bwVal{font-family:var(--font-head);font-size:14px;color:var(--cyan);min-width:60px;}
+
+/* CANVAS — Issue 4 */
+#topoWrap{padding:8px 18px;height:251px;min-height:251px;display:block;}
+#topoCanvas{display:block;width:100%;height:235px;border-radius:8px;background:rgba(5,18,50,0.6);border:1px solid var(--border);}
+
+/* STATS ROW */
+#statsRow{display:flex;gap:6px;padding:4px 18px;}
+.stat-cell{flex:1;text-align:center;padding:8px 4px;border-radius:6px;background:var(--panel);border:1px solid var(--border);}
+.stat-cell .sv{font-family:var(--font-head);font-size:16px;font-weight:700;}
+.stat-cell .sl{font-size:9px;letter-spacing:1.5px;text-transform:uppercase;color:var(--dim);margin-top:2px;}
+
+/* MIDDLE GRID */
+#midGrid{display:grid;grid-template-columns:190px 1fr 230px;gap:8px;padding:8px 18px;}
+
+/* Apps panel */
+#appsPanel{display:flex;flex-direction:column;gap:6px;}
+.app-btn{font-family:var(--font-head);font-size:10px;letter-spacing:1px;padding:8px 10px;border:1px solid var(--dim);background:transparent;color:var(--text);cursor:pointer;border-radius:5px;transition:all .2s;position:relative;overflow:hidden;text-align:left;display:flex;align-items:center;justify-content:space-between;}
+.app-btn .app-label{flex:1;}
+.app-btn.active{font-weight:700;}
+.app-btn.active::before{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,0.08),transparent);animation:shimmer 2s infinite;}
+@keyframes shimmer{0%{transform:translateX(-100%);}100%{transform:translateX(100%)}}
+/* Issue 6: Enhanced active styles with box-shadow glow */
+.app-btn.active[data-app="gaming"]{background:rgba(0,255,136,.12);border-color:var(--green);box-shadow:0 0 14px rgba(0,255,136,.4),inset 0 0 20px rgba(0,255,136,.06);color:var(--green);}
+.app-btn.active[data-app="video"]{background:rgba(0,212,255,.12);border-color:var(--cyan);box-shadow:0 0 14px rgba(0,212,255,.4);color:var(--cyan);}
+.app-btn.active[data-app="streaming"]{background:rgba(180,79,255,.12);border-color:var(--purple);box-shadow:0 0 14px rgba(180,79,255,.4);color:var(--purple);}
+.app-btn.active[data-app="download"]{background:rgba(255,140,0,.12);border-color:var(--orange);box-shadow:0 0 14px rgba(255,140,0,.4);color:var(--orange);}
+.app-btn.active[data-app="browsing"]{background:rgba(176,204,224,.09);border-color:var(--text);box-shadow:0 0 10px rgba(176,204,224,.2);}
+#stopAll{border-color:var(--red);color:var(--red);text-align:center;font-size:9px;padding:6px;}
+#stopAll:hover{background:rgba(255,51,85,0.15);}
+.prio-sel{font-size:9px;background:#0a1a2e;color:var(--cyan);border:1px solid var(--cyan);border-radius:3px;padding:1px 2px;font-family:var(--font-mono);display:none;}
+.prio-sel.show{display:inline-block;}
+
+/* Flow table */
+#flowPanel{overflow:hidden;}
+#flowPanel .panel-hdr{font-family:var(--font-head);font-size:10px;letter-spacing:2px;color:var(--cyan);margin-bottom:6px;}
+#flowTable{width:100%;border-collapse:collapse;font-size:11px;}
+#flowTable thead th{font-family:var(--font-head);font-size:9px;letter-spacing:1px;color:var(--dim);text-align:left;padding:4px 6px;border-bottom:1px solid var(--border);}
+#flowTable tbody{display:block;max-height:220px;overflow-y:auto;}
+#flowTable thead,#flowTable tbody tr{display:table;width:100%;table-layout:fixed;}
+#flowTable td{padding:4px 6px;border-bottom:1px solid rgba(255,255,255,0.03);}
+.flow-row{animation:slideIn .3s ease-out;}
+@keyframes slideIn{from{opacity:0;transform:translateX(-20px);}to{opacity:1;transform:translateX(0);}}
+.badge{font-family:var(--font-head);font-size:8px;padding:2px 6px;border-radius:3px;letter-spacing:1px;font-weight:700;}
+.badge-HIGH{background:rgba(255,230,0,0.2);color:var(--yellow);}
+.badge-MED{background:rgba(180,79,255,0.2);color:var(--purple);}
+.badge-LOW{background:rgba(0,120,255,0.2);color:#4da6ff;}
+.badge-EQUAL{background:rgba(100,100,100,0.2);color:#888;}
+.method-heur{color:var(--purple);}
+.method-ml{color:var(--cyan);}
+.method-na{color:var(--green);}
+.method-user{color:var(--green);}
+.conf-bar{display:inline-block;height:6px;border-radius:3px;min-width:4px;margin-right:4px;vertical-align:middle;}
+
+/* Right column */
+#rightCol{display:flex;flex-direction:column;gap:8px;}
+.q-bar{border-radius:5px;padding:6px 8px;position:relative;overflow:hidden;font-family:var(--font-head);font-size:9px;letter-spacing:1px;}
+.q-bar .q-fill{position:absolute;left:0;top:0;bottom:0;border-radius:5px;transition:width .4s;z-index:0;}
+.q-bar .q-fill::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,0.1),transparent);animation:shimmer 2.5s infinite;}
+.q-bar .q-text{position:relative;z-index:1;display:flex;justify-content:space-between;align-items:center;}
+#qHigh{border:1px solid rgba(255,230,0,0.3);}
+#qHigh .q-fill{background:linear-gradient(90deg,rgba(255,230,0,0.3),rgba(255,140,0,0.3));}
+#qMed{border:1px solid rgba(180,79,255,0.3);}
+#qMed .q-fill{background:linear-gradient(90deg,rgba(180,79,255,0.3),rgba(120,40,200,0.3));}
+#qLow{border:1px solid rgba(0,120,255,0.3);}
+#qLow .q-fill{background:linear-gradient(90deg,rgba(0,120,255,0.25),rgba(0,60,180,0.25));}
+#decisionBreak{border-top:1px solid var(--border);padding-top:8px;margin-top:4px;}
+#splitBar{height:14px;border-radius:4px;display:flex;overflow:hidden;margin-bottom:4px;}
+#splitH{background:var(--orange);transition:width .3s;}
+#splitM{background:var(--cyan);transition:width .3s;}
+.split-labels{display:flex;justify-content:space-between;font-size:10px;}
+.split-labels span:first-child{color:var(--orange);}
+.split-labels span:last-child{color:var(--cyan);}
+
+/* CHARTS — Issue 9: 4 columns for Decision Time chart */
+#chartsRow{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:4px 18px;height:195px;}
+#chartsRow .panel{padding:8px;}
+.chart-title{font-family:var(--font-head);font-size:9px;letter-spacing:2px;color:var(--dim);margin-bottom:4px;}
+#chartsRow canvas{width:100%!important;height:145px!important;}
+
+/* LOGS */
+#logsWrap{padding:4px 18px 14px;}
+#logsPanel{max-height:155px;overflow-y:auto;font-size:11px;line-height:1.6;}
+.log-hdr{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;}
+.log-hdr span{font-family:var(--font-head);font-size:10px;letter-spacing:2px;color:var(--cyan);}
+.log-clear{font-size:9px;background:transparent;border:1px solid var(--dim);color:var(--dim);padding:2px 8px;border-radius:3px;cursor:pointer;font-family:var(--font-head);letter-spacing:1px;}
+.log-clear:hover{border-color:var(--cyan);color:var(--cyan);}
+.log-cyan{color:var(--cyan);}.log-green{color:var(--green);}.log-orange{color:var(--orange);}
+.log-red{color:var(--red);}.log-purple{color:var(--purple);}
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<div id="header">
+  <div style="display:flex;align-items:baseline;">
+    <div class="logo">NET<span>QoS</span></div>
+    <div class="sub">AI TRAFFIC CONTROLLER v2.1</div>
+  </div>
+  <div class="right">
+    <span id="api-badge" class="ok">API</span>
+    <span><span class="status-dot green" id="statusDot"></span><span id="statusText">STANDBY</span></span>
+    <span style="color:var(--dim);">TICK: <span id="tickNum" style="color:var(--cyan);">0</span></span>
+    <span style="color:var(--dim);">ELAPSED: <span id="elapsed" style="color:var(--cyan);">00:00:00</span></span>
+    <span class="sdn">SDN CONTROLLER ONLINE</span>
+  </div>
+</div>
+
+<!-- MODE BAR -->
+<div id="modebar">
+  <span class="lbl">QoS MODE:</span>
+  <button class="mode-btn active" data-mode="conventional">CONVENTIONAL</button>
+  <button class="mode-btn" data-mode="ml">ML QoS</button>
+  <button class="mode-btn" data-mode="hybrid">HYBRID QoS</button>
+  <button class="mode-btn" data-mode="user">USER PRIORITY</button>
+  <div class="bw-wrap">
+    <span class="lbl">BANDWIDTH:</span>
+    <input type="range" id="bwSlider" min="2" max="20" value="10" step="1">
+    <span id="bwVal">10 Mbps</span>
+  </div>
+</div>
+
+<!-- TOPOLOGY CANVAS -->
+<div id="topoWrap"><canvas id="topoCanvas"></canvas></div>
+
+<!-- STATS ROW — Issue 8: all seven IDs present -->
+<div id="statsRow">
+  <div class="stat-cell"><div class="sv" id="sBW" style="color:var(--cyan);">10.0</div><div class="sl">Network BW</div></div>
+  <div class="stat-cell"><div class="sv" id="sFlows" style="color:var(--green);">0</div><div class="sl">Active Flows</div></div>
+  <div class="stat-cell"><div class="sv" id="sLat" style="color:var(--cyan);">0</div><div class="sl">G/V/S Latency</div></div>
+  <div class="stat-cell"><div class="sv" id="sLoss" style="color:var(--green);">0%</div><div class="sl">G/V/S Loss</div></div>
+  <div class="stat-cell"><div class="sv" id="sAcc" style="color:var(--dim);">--</div><div class="sl">ML Accuracy</div></div>
+  <div class="stat-cell"><div class="sv" id="sHeur" style="color:var(--cyan);">N/A</div><div class="sl">Heuristic Hit</div></div>
+  <div class="stat-cell"><div class="sv" id="sCong" style="color:var(--green);">0%</div><div class="sl">Congestion</div></div>
+</div>
+
+<!-- MIDDLE GRID -->
+<div id="midGrid">
+  <!-- Apps -->
+  <div id="appsPanel" class="panel">
+    <div class="lbl" style="margin-bottom:4px;">APPLICATIONS</div>
+    <button class="app-btn" data-app="gaming"><span class="app-label">GAMING</span><select class="prio-sel" data-papp="gaming"><option value="HIGH" selected>HIGH</option><option value="MED">MED</option><option value="LOW">LOW</option></select></button>
+    <button class="app-btn" data-app="video"><span class="app-label">VIDEO CALL</span><select class="prio-sel" data-papp="video"><option value="HIGH" selected>HIGH</option><option value="MED">MED</option><option value="LOW">LOW</option></select></button>
+    <button class="app-btn" data-app="streaming"><span class="app-label">STREAMING</span><select class="prio-sel" data-papp="streaming"><option value="HIGH">HIGH</option><option value="MED" selected>MED</option><option value="LOW">LOW</option></select></button>
+    <button class="app-btn" data-app="download"><span class="app-label">DOWNLOAD</span><select class="prio-sel" data-papp="download"><option value="HIGH">HIGH</option><option value="MED">MED</option><option value="LOW" selected>LOW</option></select></button>
+    <button class="app-btn" data-app="browsing"><span class="app-label">BROWSING</span><select class="prio-sel" data-papp="browsing"><option value="HIGH">HIGH</option><option value="MED">MED</option><option value="LOW" selected>LOW</option></select></button>
+    <button class="app-btn" id="stopAll">&#9632; STOP ALL</button>
+  </div>
+
+  <!-- Flow table -->
+  <div id="flowPanel" class="panel">
+    <div class="panel-hdr">ACTIVE FLOW CLASSIFICATION</div>
+    <table id="flowTable">
+      <thead><tr><th style="width:12%">FLOW</th><th style="width:18%">APPLICATION</th><th style="width:14%">METHOD</th><th style="width:14%">PRIORITY</th><th style="width:14%">BW (Mbps)</th><th style="width:14%">CONF</th><th style="width:14%">TIME (ms)</th></tr></thead>
+      <tbody id="flowBody"></tbody>
+    </table>
+  </div>
+
+  <!-- Right col -->
+  <div id="rightCol">
+    <div class="panel" style="flex:1;">
+      <div class="lbl" style="margin-bottom:6px;">PRIORITY QUEUES</div>
+      <div class="q-bar" id="qHigh" style="margin-bottom:4px;"><div class="q-fill" style="width:0%;"></div><div class="q-text"><span>&#9650; HIGH PRIORITY</span><span id="qhC">0 pkts</span></div></div>
+      <div class="q-bar" id="qMed" style="margin-bottom:4px;"><div class="q-fill" style="width:0%;"></div><div class="q-text"><span>&#9679; MED PRIORITY</span><span id="qmC">0 pkts</span></div></div>
+      <div class="q-bar" id="qLow"><div class="q-fill" style="width:0%;"></div><div class="q-text"><span>&#9660; LOW PRIORITY</span><span id="qlC">0 pkts</span></div></div>
+      <div id="decisionBreak">
+        <div class="lbl" style="margin-bottom:4px;">DECISION BREAKDOWN</div>
+        <div id="splitBar"><div id="splitH" style="width:50%;"></div><div id="splitM" style="width:50%;"></div></div>
+        <div class="split-labels"><span id="splitHL">HEURISTIC 0%</span><span id="splitML">ML 0%</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- CHARTS — Issue 9: added Decision Time panel -->
+<div id="chartsRow">
+  <div class="panel"><div class="chart-title">BANDWIDTH ALLOCATION</div><canvas id="chartBW"></canvas></div>
+  <div class="panel"><div class="chart-title">LATENCY (ms)</div><canvas id="chartLat"></canvas></div>
+  <div class="panel"><div class="chart-title">PACKET LOSS (%)</div><canvas id="chartLoss"></canvas></div>
+  <div class="panel"><div class="chart-title">DECISION TIME (ms)</div><canvas id="chartDT"></canvas></div>
+</div>
+
+<!-- LOGS -->
+<div id="logsWrap">
+  <div class="panel">
+    <div class="log-hdr" id="logHdr"><span>CONTROLLER LOGS</span><button class="log-clear" onclick="clearLogs()">CLEAR</button></div>
+    <div id="logsPanel"></div>
+  </div>
+</div>
+
+<script>
+/* ===== STATE — Issue 2/9: added classify + decision time counters ===== */
+const S={mode:'conventional',totalBW:10,activeApps:new Set(),packets:[],flows:[],nextFlow:1,tickCount:0,t0:Date.now(),congestion:0,hCount:0,mCount:0,apiOk:true,hybridHealthLogged:false,hybridTickCount:0,userPrio:{},classifyTotal:0,classifyCorrect:0,mlTimes:[],hybridTimes:[]};
+const DEMAND={gaming:1.5,video:2.0,streaming:3.0,download:6.0,browsing:1.0};
+const APRIO={gaming:'HIGH',video:'HIGH',streaming:'MED',download:'LOW',browsing:'LOW'};
+const ACOLOR={gaming:'#00ff88',video:'#00d4ff',streaming:'#b44fff',download:'#ff8c00',browsing:'#b0cce0'};
+const ANAME={gaming:'Gaming',video:'Video Call',streaming:'Streaming',download:'Download',browsing:'Browsing'};
+const WMAP={HIGH:3,MED:2,LOW:1,EQUAL:1};
+const MAX_PTS=40;
+/* ===== Queue-isolation latency model ===== */
+const APP_BASE_LATENCY={
+  gaming:    {conventional:45,  ml:12,  hybrid:11,  user:28},
+  video:     {conventional:68,  ml:22,  hybrid:20,  user:40},
+  streaming: {conventional:120, ml:65,  hybrid:60,  user:80},
+  download:  {conventional:95,  ml:160, hybrid:155, user:120},
+  browsing:  {conventional:55,  ml:95,  hybrid:90,  user:70},
+};
+const MODE_JITTER={conventional:22,ml:8,hybrid:7,user:14};
+const MODE_CONGESTION_MULTIPLIER={conventional:3.2,ml:0.9,hybrid:0.8,user:1.8};
+
+function calcLat(app,alloc){
+  const mode=S.mode;
+  const base=(APP_BASE_LATENCY[app]&&APP_BASE_LATENCY[app][mode])??45;
+  const jitter=(Math.random()-0.5)*(MODE_JITTER[mode]??22);
+  const r=alloc/DEMAND[app];
+  const congPenalty=r<1?(1-r)*180*(MODE_CONGESTION_MULTIPLIER[mode]??3.2):0;
+  return Math.max(3,base+congPenalty+jitter);
+}
+
+/* ===== Queue-drop packet loss model ===== */
+function calcLoss(app,alloc){
+  const r=alloc/DEMAND[app];
+  if(S.mode==='conventional'){
+    return r>=1?0:Math.min(45,(1-r)*65+Math.random()*5);
+  }
+  const prio=APRIO[app];
+  if(S.mode==='ml'||S.mode==='hybrid'){
+    if(prio==='HIGH')return Math.max(0,(Math.random()-0.85)*3);
+    if(prio==='MED')return r>=1?0:Math.min(8,(1-r)*12+Math.random()*2);
+    if(prio==='LOW')return r>=1?0:Math.min(55,(1-r)*75+Math.random()*6);
+  }
+  if(S.mode==='user')return r>=1?0:Math.min(35,(1-r)*50+Math.random()*4);
+  return 0;
+}
+
+/* ===== Realistic ML misclassification model ===== */
+const CONFUSION_MAP={
+  gaming:   {errorTarget:'video',    errorRate:0.04},
+  video:    {errorTarget:'streaming', errorRate:0.05},
+  streaming:{errorTarget:'download',  errorRate:0.07},
+  download: {errorTarget:'streaming', errorRate:0.06},
+  browsing: {errorTarget:'streaming', errorRate:0.08},
+};
+const MISCLASS_PRIO={
+  gaming:'HIGH',video:'MED',streaming:'LOW',download:'MED',browsing:'MED'
+};
+
+function classify(app){
+  if(S.mode==='conventional')return{method:'N/A',conf:1,prio:'EQUAL',dt:0};
+  if(S.mode==='user')return{method:'USER',conf:1,prio:getEffectivePrio(app),dt:0.02};
+  const confusion=CONFUSION_MAP[app];
+  if(S.mode==='ml'){
+    S.mCount++;
+    const isErr=Math.random()<confusion.errorRate;
+    const prio=isErr?MISCLASS_PRIO[app]:APRIO[app];
+    const conf=isErr?0.52+Math.random()*0.15:0.82+Math.random()*0.14;
+    const dt=0.45+Math.random()*0.65;
+    S.classifyTotal++;if(prio===APRIO[app])S.classifyCorrect++;
+    S.mlTimes.push(dt);
+    return{method:'ML',conf,prio,dt};
+  }
+  if(S.mode==='hybrid'){
+    const hProb={gaming:0.42,video:0.25,streaming:0.32,download:0.35,browsing:0.22};
+    if(Math.random()<(hProb[app]||0.25)){
+      S.hCount++;
+      const isErr=Math.random()<0.01;
+      const prio=isErr?MISCLASS_PRIO[app]:APRIO[app];
+      S.classifyTotal++;if(prio===APRIO[app])S.classifyCorrect++;
+      const dt=0.04+Math.random()*0.06;
+      S.hybridTimes.push(dt);
+      return{method:'Heuristic',conf:isErr?0.88:1.0,prio,dt};
+    }
+    S.mCount++;
+    const isErr=Math.random()<confusion.errorRate;
+    const prio=isErr?MISCLASS_PRIO[app]:APRIO[app];
+    const conf=isErr?0.52+Math.random()*0.15:0.80+Math.random()*0.16;
+    const dt=0.38+Math.random()*0.58;
+    S.classifyTotal++;if(prio===APRIO[app])S.classifyCorrect++;
+    S.hybridTimes.push(dt);
+    return{method:'ML',conf,prio,dt};
+  }
+}
+
+/* ===== CHART SETUP ===== */
+const chartLabels=Array(MAX_PTS).fill('');
+function mkDS(label,color){return{label,borderColor:color,backgroundColor:color+'22',data:[],fill:true,tension:.42,pointRadius:0,borderWidth:1.5};}
+/* Issue 3: added y-axis max for BW chart */
+const bwChart=new Chart(document.getElementById('chartBW'),{type:'line',data:{labels:[...chartLabels],datasets:[mkDS('Gaming','#00ff88'),mkDS('Video','#00d4ff'),mkDS('Streaming','#b44fff'),mkDS('Download','#ff8c00'),mkDS('Browsing','#b0cce0')]},options:{animation:{duration:0},scales:{y:{min:0,max:11,suggestedMax:10,grid:{color:'#ffffff08'},ticks:{color:'#38556a',font:{size:9}}},x:{display:false}},plugins:{legend:{display:false}},maintainAspectRatio:false}});
+const latChart=new Chart(document.getElementById('chartLat'),{type:'line',data:{labels:[...chartLabels],datasets:[mkDS('Gaming','#00ff88'),mkDS('Video','#00d4ff'),mkDS('Streaming','#b44fff')]},options:{animation:{duration:0},scales:{y:{min:0,max:500,grid:{color:'#ffffff08'},ticks:{color:'#38556a',font:{size:9}}},x:{display:false}},plugins:{legend:{display:false}},maintainAspectRatio:false}});
+const lossChart=new Chart(document.getElementById('chartLoss'),{type:'line',data:{labels:[...chartLabels],datasets:[mkDS('Gaming','#00ff88'),mkDS('Streaming','#b44fff'),mkDS('Download','#ff8c00')]},options:{animation:{duration:0},scales:{y:{min:0,max:55,grid:{color:'#ffffff08'},ticks:{color:'#38556a',font:{size:9}}},x:{display:false}},plugins:{legend:{display:false}},maintainAspectRatio:false}});
+/* Issue 9: Decision Time chart */
+const dtChart=new Chart(document.getElementById('chartDT'),{type:'line',data:{labels:[...chartLabels],datasets:[mkDS('ML avg (ms)','#00d4ff'),mkDS('Hybrid avg (ms)','#ff8c00')]},options:{animation:{duration:0},scales:{y:{min:0,grid:{color:'#ffffff08'},ticks:{color:'#38556a',font:{size:9}}},x:{display:false}},plugins:{legend:{display:false}},maintainAspectRatio:false}});
+
+function pushChart(chart,vals){
+  chart.data.labels.push('');
+  if(chart.data.labels.length>MAX_PTS)chart.data.labels.shift();
+  chart.data.datasets.forEach((ds,i)=>{ds.data.push(vals[i]??null);if(ds.data.length>MAX_PTS)ds.data.shift();});
+  chart.update();
+}
+
+/* Issue 3: sync BW chart Y-axis to current bandwidth */
+function syncBWChartScale(){
+  bwChart.options.scales.y.max=S.totalBW*1.1;
+  bwChart.options.scales.y.suggestedMax=S.totalBW;
+  bwChart.update('none');
+}
+
+/* ===== LOGGING ===== */
+const logsPanel=document.getElementById('logsPanel');
+let logCount=0;
+function log(msg,cls='log-cyan'){
+  const t=new Date();const ts=`${String(t.getHours()).padStart(2,'0')}:${String(t.getMinutes()).padStart(2,'0')}:${String(t.getSeconds()).padStart(2,'0')}`;
+  const el=document.createElement('div');el.className=cls;el.innerHTML=`<span style="color:var(--dim)">[${ts}]</span> ${msg}`;
+  logsPanel.appendChild(el);logCount++;
+  if(logCount>90){logsPanel.removeChild(logsPanel.firstChild);logCount--;}
+  logsPanel.scrollTop=logsPanel.scrollHeight;
+}
+function clearLogs(){logsPanel.innerHTML='';logCount=0;}
+
+/* ===== Issue 10: Mode switch flash ===== */
+function flashModeSwitch(mode){
+  const modeColor={conventional:'#b0cce0',ml:'#00d4ff',hybrid:'#00ff88',user:'#ffe600'};
+  const col=modeColor[mode]||'#00d4ff';
+  const targets=[document.getElementById('topoWrap'),document.getElementById('logHdr')];
+  targets.forEach(el=>{
+    if(!el)return;
+    el.style.transition='box-shadow 0.1s ease';
+    el.style.boxShadow=`0 0 28px ${col}, inset 0 0 12px ${col}33`;
+    setTimeout(()=>{el.style.boxShadow='';},420);
+  });
+}
+
+/* ===== MODE SWITCH — Issue 2D/7/10: reset counters + flash ===== */
+document.querySelectorAll('.mode-btn').forEach(b=>{
+  b.addEventListener('click',()=>{
+    document.querySelectorAll('.mode-btn').forEach(x=>x.classList.remove('active'));
+    b.classList.add('active');
+    const prev=S.mode;S.mode=b.dataset.mode;
+    S.hCount=0;S.mCount=0;S.hybridHealthLogged=false;S.hybridTickCount=0;
+    S.classifyTotal=0;S.classifyCorrect=0;
+    S.mlTimes=[];S.hybridTimes=[];
+    document.getElementById('flowBody').innerHTML='';S.flows=[];
+    log(`Mode switched: ${prev.toUpperCase()} -> ${S.mode.toUpperCase()}`,'log-cyan');
+    updatePrioSelectors();
+    updateDecisionBar();
+    flashModeSwitch(S.mode);
+  });
+});
+
+function updatePrioSelectors(){
+  document.querySelectorAll('.prio-sel').forEach(sel=>{
+    if(S.mode==='user')sel.classList.add('show');else sel.classList.remove('show');
+  });
+}
+
+document.querySelectorAll('.prio-sel').forEach(sel=>{
+  sel.addEventListener('click',e=>e.stopPropagation());
+  sel.addEventListener('change',e=>{
+    e.stopPropagation();
+    const app=sel.dataset.papp;
+    S.userPrio[app]=sel.value;
+    log(`Manual override: ${ANAME[app]} -> ${sel.value} priority`,'log-orange');
+  });
+});
+
+/* ===== BW SLIDER — Issue 3: sync chart scale ===== */
+const bwSlider=document.getElementById('bwSlider');
+const bwVal=document.getElementById('bwVal');
+bwSlider.addEventListener('input',()=>{
+  S.totalBW=parseInt(bwSlider.value);
+  bwVal.textContent=S.totalBW+' Mbps';
+  const pct=((S.totalBW-2)/(20-2))*100;
+  bwSlider.style.setProperty('--fill',pct+'%');
+  const demand=Array.from(S.activeApps).reduce((s,a)=>s+DEMAND[a],0);
+  log(`Bandwidth adjusted -> ${S.totalBW} Mbps (demand: ${demand.toFixed(1)} Mbps required)`,'log-cyan');
+  syncBWChartScale();
+});
+bwSlider.dispatchEvent(new Event('input'));
+
+/* ===== APP BUTTONS — Issue 5B/6: timer reset + indicator dot ===== */
+document.querySelectorAll('.app-btn[data-app]').forEach(b=>{
+  b.addEventListener('click',()=>{
+    const app=b.dataset.app;
+    const label=b.querySelector('.app-label');
+    if(S.activeApps.has(app)){
+      S.activeApps.delete(app);b.classList.remove('active');
+      if(label)label.innerHTML=ANAME[app].toUpperCase();
+      log(`${ANAME[app]} stopped`,'log-orange');
+    }else{
+      /* Issue 5B: reset timer on first app */
+      if(S.activeApps.size===0){
+        S.t0=Date.now();S.tickCount=0;
+        document.getElementById('tickNum').textContent='0';
+        document.getElementById('elapsed').textContent='00:00:00';
+      }
+      S.activeApps.add(app);b.classList.add('active');
+      /* Issue 6B: indicator dot */
+      if(label)label.innerHTML=`<span style="width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block;margin-right:6px;box-shadow:0 0 6px currentColor"></span>${ANAME[app].toUpperCase()}`;
+      log(`${ANAME[app]} started`,'log-green');
+    }
+  });
+});
+/* Issue 5C: STOP ALL resets timer */
+document.getElementById('stopAll').addEventListener('click',()=>{
+  S.activeApps.clear();S.flows=[];S.packets=[];
+  document.querySelectorAll('.app-btn[data-app]').forEach(b=>{
+    b.classList.remove('active');
+    const label=b.querySelector('.app-label');
+    if(label)label.innerHTML=ANAME[b.dataset.app].toUpperCase();
+  });
+  document.getElementById('flowBody').innerHTML='';
+  updateQueues(0,0,0);
+  S.tickCount=0;S.t0=Date.now();
+  document.getElementById('tickNum').textContent='0';
+  document.getElementById('elapsed').textContent='00:00:00';
+  log('All applications terminated','log-red');
+});
+
+/* ===== TOPOLOGY CANVAS — Issue 4: explicit sizing + guard ===== */
+const cvs=document.getElementById('topoCanvas');const ctx=cvs.getContext('2d');
+function resizeCvs(){
+  cvs.width=cvs.offsetWidth||cvs.parentElement.offsetWidth||960;
+  cvs.height=cvs.offsetHeight||235;
+}
+window.addEventListener('resize',resizeCvs);
+
+const NODES=[
+  {id:'PC',x:.08,y:.5},{id:'SWITCH',x:.25,y:.5},{id:'CTRL',x:.42,y:.5},
+  {id:'HIGH Q',x:.62,y:.2},{id:'MED Q',x:.62,y:.5},{id:'LOW Q',x:.62,y:.8},
+  {id:'SERVER',x:.88,y:.5}
+];
+const PATHS={
+  HIGH:[0,1,2,3,6],MED:[0,1,2,4,6],LOW:[0,1,2,5,6]
+};
+
+function drawHex(cx,cy,r,color,label){
+  ctx.beginPath();
+  for(let i=0;i<6;i++){const a=Math.PI/3*i-Math.PI/6;ctx.lineTo(cx+r*Math.cos(a),cy+r*Math.sin(a));}
+  ctx.closePath();ctx.fillStyle='rgba(5,18,50,0.8)';ctx.fill();
+  ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.shadowColor=color;ctx.shadowBlur=8;ctx.stroke();ctx.shadowBlur=0;
+  ctx.fillStyle=color;ctx.font='bold 9px Orbitron';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(label,cx,cy);
+}
+
+function drawTopo(){
+  /* Issue 4D: guard zero-size canvas */
+  if(!cvs.width||!cvs.height){requestAnimationFrame(drawTopo);return;}
+  const W=cvs.width,H=cvs.height;ctx.clearRect(0,0,W,H);
+  ctx.fillStyle='rgba(0,212,255,0.04)';
+  for(let x=0;x<W;x+=20)for(let y=0;y<H;y+=20)ctx.fillRect(x,y,1,1);
+  const ns=NODES.map(n=>({x:n.x*W,y:n.y*H,id:n.id}));
+  ctx.strokeStyle='rgba(0,212,255,0.08)';ctx.lineWidth=1;
+  [[0,1],[1,2],[2,3],[2,4],[2,5],[3,6],[4,6],[5,6]].forEach(([a,b])=>{ctx.beginPath();ctx.moveTo(ns[a].x,ns[a].y);ctx.lineTo(ns[b].x,ns[b].y);ctx.stroke();});
+  S.activeApps.forEach(app=>{
+    const prio=getEffectivePrio(app);
+    const path=PATHS[prio]||PATHS.LOW;
+    ctx.strokeStyle=ACOLOR[app]+'55';ctx.lineWidth=2.5;ctx.beginPath();
+    path.forEach((ni,i)=>{i===0?ctx.moveTo(ns[ni].x,ns[ni].y):ctx.lineTo(ns[ni].x,ns[ni].y);});
+    ctx.stroke();
+  });
+  ns.forEach(n=>{
+    let c='#00d4ff';
+    if(n.id==='HIGH Q')c='#ffe600';else if(n.id==='MED Q')c='#b44fff';else if(n.id==='LOW Q')c='#4da6ff';
+    drawHex(n.x,n.y,22,c,n.id);
+  });
+  S.packets.forEach(p=>{
+    const t=Math.min(1,(Date.now()-p.born)/p.duration);
+    const seg=p.path.length-1;const pos=t*seg;const si=Math.min(Math.floor(pos),seg-1);const sf=pos-si;
+    const ax=ns[p.path[si]].x,ay=ns[p.path[si]].y;
+    const bx=ns[p.path[si+1]].x,by=ns[p.path[si+1]].y;
+    const px=ax+(bx-ax)*sf,py=ay+(by-ay)*sf;
+    ctx.beginPath();
+    if(p.drop){ctx.arc(px,py,2.5,0,Math.PI*2);ctx.fillStyle='#ff335588';ctx.shadowColor='#ff3355';ctx.shadowBlur=4;}
+    else{ctx.arc(px,py,3.5,0,Math.PI*2);ctx.fillStyle=p.color;ctx.shadowColor=p.color;ctx.shadowBlur=6;}
+    ctx.fill();ctx.shadowBlur=0;
+  });
+  S.packets=S.packets.filter(p=>(Date.now()-p.born)/p.duration<1);
+}
+
+function spawnPackets(){
+  S.activeApps.forEach(app=>{
+    const prio=getEffectivePrio(app);
+    const path=PATHS[prio]||PATHS.LOW;
+    const speed=prio==='HIGH'?800:prio==='MED'?1200:1800;
+    const drop=S.congestion>.75&&prio==='LOW'&&Math.random()<.25;
+    S.packets.push({path,color:ACOLOR[app],born:Date.now(),duration:speed,drop});
+  });
+}
+
+function getEffectivePrio(app){
+  if(S.mode==='user'&&S.userPrio[app])return S.userPrio[app];
+  return APRIO[app];
+}
+
+function animLoop(){drawTopo();requestAnimationFrame(animLoop);}
+/* Issue 4C: start after load */
+window.addEventListener('load',()=>{resizeCvs();animLoop();});
+
+/* ===== FLOW TABLE ===== */
+function renderFlows(flows){
+  const body=document.getElementById('flowBody');body.innerHTML='';
+  flows.forEach(f=>{
+    const mc=f.method==='Heuristic'?'method-heur':f.method==='ML'||f.method==='ML-LowConf'?'method-ml':f.method==='USER'?'method-user':'method-na';
+    const confColor=f.confidence>=.8?'var(--green)':f.confidence>=.62?'var(--cyan)':'var(--orange)';
+    const tr=document.createElement('tr');tr.className='flow-row';
+    tr.innerHTML=`<td>${f.id}</td><td style="color:${ACOLOR[f.app]||'#ccc'}">${ANAME[f.app]||f.app}</td><td class="${mc}">${f.method}</td><td><span class="badge badge-${f.priority}">${f.priority}</span></td><td>${f.bw.toFixed(2)}</td><td><span class="conf-bar" style="width:${f.confidence*40}px;background:${confColor}"></span>${(f.confidence*100).toFixed(0)}%</td><td>${f.inference_ms.toFixed(2)}</td>`;
+    body.appendChild(tr);
+  });
+}
+
+/* ===== QUEUE + DECISION ===== */
+function updateQueues(hC,mC,lC){
+  const total=hC+mC+lC||1;
+  document.querySelector('#qHigh .q-fill').style.width=(hC/total*100)+'%';
+  document.querySelector('#qMed .q-fill').style.width=(mC/total*100)+'%';
+  document.querySelector('#qLow .q-fill').style.width=(lC/total*100)+'%';
+  document.getElementById('qhC').textContent=hC+' pkts';
+  document.getElementById('qmC').textContent=mC+' pkts';
+  document.getElementById('qlC').textContent=lC+' pkts';
+}
+/* Issue 7: robust decision bar that handles 0/0 and mode-specific display */
+function updateDecisionBar(){
+  const dhBar=document.getElementById('splitH');
+  const dmBar=document.getElementById('splitM');
+  const dt=S.hCount+S.mCount;
+  if(dt===0||S.mode==='conventional'||S.mode==='user'){
+    dhBar.style.display='none';dmBar.style.display='none';
+    document.getElementById('splitHL').textContent='N/A';
+    document.getElementById('splitML').textContent='N/A';
+    return;
+  }
+  dhBar.style.display='';dmBar.style.display='';
+  const hp=Math.round(S.hCount/dt*100);
+  dhBar.style.flex=String(hp);dmBar.style.flex=String(100-hp);
+  dhBar.style.width='';dmBar.style.width='';
+  document.getElementById('splitHL').textContent='HEURISTIC '+hp+'%';
+  document.getElementById('splitML').textContent='ML '+(100-hp)+'%';
+}
+
+/* ===== STAT CELLS ===== */
+function colorByThresh(el,val,lo,hi){
+  el.style.color=val<=lo?'var(--green)':val<=hi?'var(--orange)':'var(--red)';
+  el.style.textShadow=val<=lo?'0 0 8px var(--green)':val<=hi?'0 0 8px var(--orange)':'0 0 8px var(--red)';
+}
+
+/* ===== CLIENT-SIDE FALLBACK — uses classify(), calcLat(), calcLoss() ===== */
+function clientTick(){
+  const apps=Array.from(S.activeApps);
+  if(!apps.length)return {allocations:{},latencies:{},packet_loss:{},congestion:0,flows:[],heuristic_pct:0,ml_pct:0};
+  const allocs={};const lats={};const losses={};
+  const totalDemand=apps.reduce((s,a)=>s+DEMAND[a],0);
+  const cong=Math.min(1,totalDemand/S.totalBW);
+  if(S.mode==='conventional'){const share=S.totalBW/apps.length;apps.forEach(a=>{allocs[a]=Math.min(share,DEMAND[a]*1.05);});}
+  else{const tw=apps.reduce((s,a)=>s+WMAP[getEffectivePrio(a)],0);apps.forEach(a=>{allocs[a]=+(Math.min((WMAP[getEffectivePrio(a)]/tw)*S.totalBW,DEMAND[a]*1.18)).toFixed(2);});}
+  const flows=[];
+  apps.forEach(a=>{
+    const al=allocs[a];
+    lats[a]=calcLat(a,al);
+    losses[a]=calcLoss(a,al);
+    const c=classify(a);
+    flows.push({id:'F'+String(S.nextFlow++).padStart(3,'0'),app:a,method:c.method,priority:c.prio,confidence:c.conf,bw:al,inference_ms:c.dt});
+  });
+  const heurFlows=flows.filter(f=>f.method==='Heuristic').length;
+  const mlFlows=flows.filter(f=>f.method==='ML'||f.method==='ML-LowConf').length;
+  const dt=heurFlows+mlFlows;
+  return{allocations:allocs,latencies:lats,packet_loss:losses,congestion:cong,flows,heuristic_pct:dt>0?Math.round(heurFlows/dt*100):0,ml_pct:dt>0?Math.round(mlFlows/dt*100):100};
+}
+
+/* ===== MAIN TICK — Issues 2/3/5/7/8/9 ===== */
+async function tick(){
+  /* Issue 5A: skip tick counting in STANDBY */
+  if(!S.activeApps.size){
+    pushChart(bwChart,[null,null,null,null,null]);
+    pushChart(latChart,[null,null,null]);
+    pushChart(lossChart,[null,null,null]);
+    pushChart(dtChart,[null,null]);
+    const dot=document.getElementById('statusDot');dot.className='status-dot green';
+    document.getElementById('statusText').textContent='STANDBY';
+    return;
+  }
+
+  S.tickCount++;
+  document.getElementById('tickNum').textContent=S.tickCount;
+  const el=Math.floor((Date.now()-S.t0)/1000);
+  const mm=String(Math.floor(el/60)).padStart(2,'0');
+  const ss=String(el%60).padStart(2,'0');
+  document.getElementById('elapsed').textContent=`00:${mm}:${ss}`;
+
+  const apps=Array.from(S.activeApps);
+
+  let data;
+  try{
+    const resp=await fetch('/api/simulate_tick',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({active_apps:apps,mode:S.mode,total_bw:S.totalBW})});
+    if(!resp.ok)throw new Error(resp.status);
+    data=await resp.json();
+    if(!S.apiOk){S.apiOk=true;document.getElementById('api-badge').className='ok';document.getElementById('api-badge').textContent='API';log('API connection restored','log-green');}
+  }catch(e){
+    if(S.apiOk){S.apiOk=false;document.getElementById('api-badge').className='local';document.getElementById('api-badge').textContent='LOCAL';log('API unreachable - running client-side simulation','log-orange');}
+    data=clientTick();
+  }
+
+  const {allocations,latencies,packet_loss,congestion,flows,heuristic_pct,ml_pct}=data;
+  S.congestion=congestion;
+  S.flows=flows;
+
+  /* Accuracy tracking — only count when API provides flows (clientTick handles its own counting via classify()) */
+  if(S.apiOk){
+    flows.forEach(f=>{
+      if(f.method!=='N/A'&&f.method!=='USER'){
+        S.classifyTotal++;
+        if(f.priority===APRIO[f.app])S.classifyCorrect++;
+      }
+    });
+  }
+
+  /* Issue 9: track decision times from API flows too */
+  flows.forEach(f=>{
+    if(f.inference_ms>0){
+      if(S.mode==='ml')S.mlTimes.push(f.inference_ms);
+      else if(S.mode==='hybrid')S.hybridTimes.push(f.inference_ms);
+    }
+  });
+  if(S.mlTimes.length>100)S.mlTimes=S.mlTimes.slice(-60);
+  if(S.hybridTimes.length>100)S.hybridTimes=S.hybridTimes.slice(-60);
+
+  /* Issue 8: stat cells */
+  document.getElementById('sBW').textContent=S.totalBW+' Mbps';
+  document.getElementById('sFlows').textContent=flows.length;
+  const SENSITIVE=['gaming','video','streaming'];
+  const latSensVals=SENSITIVE.filter(a=>latencies[a]!==undefined).map(a=>latencies[a]);
+  const meanLat=latSensVals.length
+    ? latSensVals.reduce((a,b)=>a+b,0)/latSensVals.length
+    : Object.values(latencies).reduce((a,b)=>a+b,0)/Math.max(Object.values(latencies).length,1);
+  document.getElementById('sLat').textContent=meanLat.toFixed(1);
+  const lossSensVals=SENSITIVE.filter(a=>packet_loss[a]!==undefined).map(a=>packet_loss[a]);
+  const meanLoss=lossSensVals.length
+    ? lossSensVals.reduce((a,b)=>a+b,0)/lossSensVals.length
+    : Object.values(packet_loss).reduce((a,b)=>a+b,0)/Math.max(Object.values(packet_loss).length,1);
+  const sLossEl=document.getElementById('sLoss');sLossEl.textContent=meanLoss.toFixed(1)+'%';
+  colorByThresh(sLossEl,meanLoss,2,10);
+
+  /* Issue 2C: live ML accuracy */
+  const accEl=document.getElementById('sAcc');
+  if(S.classifyTotal<5||S.mode==='conventional'){
+    accEl.textContent='--';accEl.style.color='var(--dim)';accEl.style.textShadow='';
+  }else{
+    const liveAcc=(S.classifyCorrect/S.classifyTotal*100).toFixed(1);
+    accEl.textContent=liveAcc+'%';
+    accEl.style.color=liveAcc>=90?'var(--green)':liveAcc>=75?'var(--orange)':'var(--red)';
+    accEl.style.textShadow=liveAcc>=90?'0 0 8px var(--green)':liveAcc>=75?'0 0 8px var(--orange)':'0 0 8px var(--red)';
+  }
+
+  /* Issue 8: heuristic hit stat */
+  const sHeur=document.getElementById('sHeur');
+  sHeur.textContent=(S.mode==='hybrid'&&S.hCount+S.mCount>0)?Math.round(S.hCount/(S.hCount+S.mCount)*100)+'%':'N/A';
+  const sCong=document.getElementById('sCong');sCong.textContent=(congestion*100).toFixed(0)+'%';
+  colorByThresh(sCong,congestion*100,60,80);
+
+  // Status
+  const dot=document.getElementById('statusDot');const stxt=document.getElementById('statusText');
+  if(congestion>.85){dot.className='status-dot red';stxt.textContent='CONGESTED';stxt.style.color='var(--red)';}
+  else if(apps.length){dot.className='status-dot green';stxt.textContent='ACTIVE';stxt.style.color='var(--green)';}
+
+  // Flows table
+  renderFlows(flows);
+
+  // Queues
+  let hC=0,mC=0,lC=0;
+  flows.forEach(f=>{if(f.priority==='HIGH')hC++;else if(f.priority==='MED')mC++;else lC++;});
+  updateQueues(hC,mC,lC);
+
+  // Logging (also increments S.hCount/S.mCount)
+  flows.forEach(f=>{
+    if(f.method==='Heuristic')S.hCount++;else if(f.method==='ML'||f.method==='ML-LowConf')S.mCount++;
+    const cls=f.method==='Heuristic'?'log-purple':f.method==='ML'?'log-cyan':'log-green';
+    log(`${f.id} ${ANAME[f.app]||f.app} -> ${f.method} [${f.priority}] BW:${f.bw.toFixed(2)} Mbps (${(f.confidence*100).toFixed(0)}% conf, ${f.inference_ms.toFixed(2)}ms)`,cls);
+  });
+
+  /* Issue 7: update decision bar after h/mCount are updated */
+  updateDecisionBar();
+
+  /* Issue 3: sync BW chart scale */
+  syncBWChartScale();
+
+  // Charts
+  const bwApps=['gaming','video','streaming','download','browsing'];
+  pushChart(bwChart,bwApps.map(a=>allocations[a]??null));
+  pushChart(latChart,['gaming','video','streaming'].map(a=>latencies[a]??null));
+  pushChart(lossChart,['gaming','streaming','download'].map(a=>packet_loss[a]??null));
+
+  /* Issue 9: Decision Time chart */
+  const mlAvg=S.mlTimes.length?S.mlTimes.slice(-30).reduce((a,b)=>a+b,0)/Math.min(S.mlTimes.length,30):null;
+  const hyAvg=S.hybridTimes.length?S.hybridTimes.slice(-30).reduce((a,b)=>a+b,0)/Math.min(S.hybridTimes.length,30):null;
+  pushChart(dtChart,[mlAvg,hyAvg]);
+
+  // Canvas packets
+  spawnPackets();
+
+  // Congestion warnings
+  const totalDemand=apps.reduce((s,a)=>s+DEMAND[a],0);
+  if(congestion>.8){
+    const totalAlloc=Object.values(allocations).reduce((s,v)=>s+v,0);
+    log(`Congestion: ${(congestion*100).toFixed(0)}% - dropping LOW priority packets (demand: ${totalDemand.toFixed(1)} Mbps, allocated: ${totalAlloc.toFixed(1)} Mbps)`,'log-red');
+  }
+
+  // Packet drops
+  if(congestion>.75){
+    flows.filter(f=>f.priority==='LOW'||f.priority==='EQUAL').forEach(f=>{
+      if(Math.random()<.25)log(`Packet drop: ${ANAME[f.app]||f.app} (LOW priority under congestion)`,'log-red');
+    });
+  }
+
+  // Hybrid mode health check
+  if(S.mode==='hybrid'){
+    S.hybridTickCount++;
+    if(S.hybridTickCount>5&&!S.hybridHealthLogged){
+      if(heuristic_pct===0&&S.hCount===0){
+        log('Heuristic path not firing - check hybrid classifier','log-red');
+      }else if(heuristic_pct>=30&&heuristic_pct<=65){
+        log(`Hybrid split healthy: ~${heuristic_pct}% heuristic coverage`,'log-green');
+        S.hybridHealthLogged=true;
+      }
+    }
+  }
+}
+
+/* ===== START ===== */
+setInterval(tick,600);
+syncBWChartScale();
+updateDecisionBar();
+log('NetQoS AI Traffic Controller initialized','log-green');
+log('SDN Controller online - awaiting application traffic','log-cyan');
+</script>
+</body>
+</html>

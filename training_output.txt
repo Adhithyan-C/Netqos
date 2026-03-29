@@ -1,0 +1,78 @@
+﻿==========================================================
+  NetQoS  ML Training Pipeline
+==========================================================
+
+[1/7] Generating dataset...
+      5000 samples ┬╖ 9 features ┬╖ 5 classes
+      Class distribution:
+        Download      1037 (20.7%)
+        Video         1004 (20.1%)
+        Browsing       998 (20.0%)
+        Streaming      995 (19.9%)
+        Gaming         966 (19.3%)
+
+[2/7] Splitting and scaling...
+      Train 4000 | Test 1000 (stratified)
+
+[3/7] Model comparison - 5-fold CV on training set...
+      Model                       CV acc       +-      Time
+      ------------------------ ---------  -------  --------
+      Random Forest            0.9310    +-0.0063      3.2s
+      Gradient Boosting        0.9313    +-0.0051     35.0s
+      SVM (RBF)                0.9342    +-0.0064      3.6s
+      KNN (k=7)                0.9287    +-0.0045      0.3s
+
+      >> Selected: SVM (RBF)
+
+[4/7] GridSearchCV tuning (this may take 2-4 min)...
+      Best params:   {'max_depth': 12, 'min_samples_split': 2, 'n_estimators': 200}
+      Best CV score: 0.9302
+
+[5/7] Held-out test evaluation...
+
+      Test accuracy: 0.9340
+
+              precision    recall  f1-score   support
+
+      Gaming       0.99      0.97      0.98       200
+       Video       0.90      0.89      0.90       207
+   Streaming       0.96      0.97      0.97       193
+    Download       0.89      0.88      0.89       199
+    Browsing       0.92      0.96      0.94       201
+
+    accuracy                           0.93      1000
+   macro avg       0.93      0.93      0.93      1000
+weighted avg       0.93      0.93      0.93      1000
+
+      Feature importances:
+        byte_rate              0.1933  ###########
+        throughput_score       0.1896  ###########
+        packets_per_sec        0.1327  #######
+        avg_packet_size        0.1318  #######
+        flow_duration          0.1089  ######
+        burst_index            0.0894  #####
+        pps_size_ratio         0.0765  ####
+        size_byte_ratio        0.0406  ##
+        protocol               0.0374  ##
+
+[6/7] Benchmarking ML-only vs Hybrid...
+
+      Metric                            ML Only      Hybrid
+      ------------------------------ ----------  ----------
+      Accuracy                           0.9340      0.9050
+      Avg inference time (ms)           13.9354      8.1064
+      Max inference time (ms)           22.6896     61.8000
+      Heuristic coverage                    N/A       53.0%
+      Avg speed gain                         --       41.8%
+
+[7/7] Saving artifacts...
+      traffic_classifier.pkl   [OK]
+      scaler.pkl               [OK]
+      model_config.json        [OK]
+      classifier.py            [OK]
+      confusion_matrix.png     [OK]
+      feature_importance.png   [OK]
+
+==========================================================
+  Done - test accuracy 0.9340 | heuristic covers 53.0% of flows
+==========================================================

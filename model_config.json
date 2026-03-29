@@ -1,0 +1,71 @@
+{
+  "model_type": "RandomForestClassifier",
+  "best_params": {
+    "max_depth": 12,
+    "min_samples_split": 2,
+    "n_estimators": 200
+  },
+  "classes": [
+    "Gaming",
+    "Video",
+    "Streaming",
+    "Download",
+    "Browsing"
+  ],
+  "raw_features": [
+    "protocol",
+    "avg_packet_size",
+    "packets_per_sec",
+    "flow_duration",
+    "byte_rate"
+  ],
+  "engineered_features": [
+    "pps_size_ratio",
+    "throughput_score",
+    "size_byte_ratio",
+    "burst_index"
+  ],
+  "all_features": [
+    "protocol",
+    "avg_packet_size",
+    "packets_per_sec",
+    "flow_duration",
+    "byte_rate",
+    "pps_size_ratio",
+    "throughput_score",
+    "size_byte_ratio",
+    "burst_index"
+  ],
+  "confidence_threshold": 0.62,
+  "test_accuracy": 0.934,
+  "heuristic_coverage_pct": 53.0,
+  "heuristic_thresholds": {
+    "Gaming": {
+      "protocol": 1,
+      "pps_min": 900,
+      "size_max": 500
+    },
+    "Download": {
+      "protocol": 0,
+      "size_min": 900,
+      "dur_min": 250
+    },
+    "Streaming": {
+      "dur_min": 350,
+      "pps_min": 250,
+      "pps_max": 600
+    },
+    "Video": {
+      "protocol": 1,
+      "pps_min": 600,
+      "pps_max": 950,
+      "size_min": 450,
+      "size_max": 850
+    },
+    "Browsing": {
+      "size_max": 500,
+      "pps_max": 450,
+      "dur_max": 130
+    }
+  }
+}

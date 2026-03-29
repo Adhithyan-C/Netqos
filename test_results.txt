@@ -1,0 +1,56 @@
+﻿==================================================
+NetQoS API Test Suite
+==================================================
+
+--- Test 1: GET /api/model_info ---
+[92m[PASS][0m Status 200
+[92m[PASS][0m Accuracy in [0.90, 0.96]
+[92m[PASS][0m Classes correct
+[92m[PASS][0m Confidence threshold == 0.62
+[92m[PASS][0m Heuristic coverage in [0.40, 0.65]
+
+--- Test 2: POST /api/classify (Gaming flow) ---
+[92m[PASS][0m Status 200
+[92m[PASS][0m traffic_type == Gaming
+[92m[PASS][0m priority == HIGH
+[92m[PASS][0m confidence >= 0.62
+[92m[PASS][0m inference_ms > 0
+
+--- Test 3: POST /api/classify (Download flow) ---
+[92m[PASS][0m priority == LOW
+[92m[PASS][0m traffic_type == Download
+
+--- Test 4: POST /api/classify (Hybrid mode) ---
+[92m[PASS][0m method is Heuristic or ML
+[92m[PASS][0m Response has all keys
+
+--- Test 5: POST /api/classify (Ambiguous flow) ---
+[92m[PASS][0m Status 200 (no 500 error)
+[92m[PASS][0m Valid JSON with all keys
+[92m[PASS][0m High-conf -> valid priority
+
+--- Test 6: POST /api/simulate_tick (Full congestion) ---
+[92m[PASS][0m Status 200
+[92m[PASS][0m allocations has 5 apps
+[92m[PASS][0m congestion > 0.5
+[92m[PASS][0m At least one app has loss > 0
+[92m[PASS][0m flows is non-empty list
+[92m[PASS][0m Each flow has required keys
+[92m[PASS][0m heuristic_pct + ml_pct == 100
+
+--- Test 7: Hybrid heuristic/ML split (10 ticks) ---
+[92m[PASS][0m Heuristic appears in >= 1 flow
+[92m[PASS][0m ML appears in >= 1 flow
+
+--- Test 8: Conventional mode (no classification) ---
+[92m[PASS][0m All flows method == N/A
+[92m[PASS][0m All flows priority == EQUAL
+[92m[PASS][0m Allocations approx equal (within 0.5)
+
+--- Test 9: User Priority mode ---
+[92m[PASS][0m All flows method == USER
+[92m[PASS][0m Gaming gets higher BW/demand ratio than Download
+
+========================================
+Results: 9/9 passed
+All API tests passed. Proceed to browser testing.
